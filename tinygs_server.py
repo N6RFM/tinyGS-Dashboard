@@ -143,6 +143,21 @@ def _normalize_host(value):
     return v.strip()
 
 
+def _cs_is_reboot(prev_id, new_id, entries_received):
+    """True when a /cs response looks like the board restarted since the last
+    poll: the entry index went BACKWARDS and the response holds exactly the
+    entries 1..new_id-1 (a fresh ring after boot, all of it delivered).
+    A plain index wrap (255 -> 1) differs: it delivers prev..255 plus 1..new-1,
+    i.e. more than new_id-1 entries. In that case the "N entries lost"
+    figure from _cs_gap_check is meaningless (it is just modular arithmetic
+    across two unrelated rings), so the caller reports a reboot instead."""
+    try:
+        prev, new = int(prev_id), int(new_id)
+    except (TypeError, ValueError):
+        return False
+    return prev != 0 and new != 0 and new < prev and entries_received == new - 1
+
+
 def _cs_gap_check(prev_id, new_id, entries_received):
     """Detect lost console entries from one /cs poll response.
 
@@ -1267,10 +1282,23 @@ class TinyGSServer:
                         # versus how many entries (one '\n' each, see
                         # handleRefreshConsole) actually came back. See
                         # _cs_gap_check for what a mismatch means.
+                        n_entries = new_content.count('\n')
                         missing = _cs_gap_check(
-                            self.wifi_console_last_id, new_id.strip(),
-                            new_content.count('\n'))
-                        if missing:
+                            self.wifi_console_last_id, new_id.strip(), n_entries)
+                        if missing and _cs_is_reboot(
+                                self.wifi_console_last_id, new_id.strip(), n_entries):
+                            # Board restarted (its ring and index reset). The old
+                            # ring is gone; only lines logged between our last poll
+                            # and the reboot (a few seconds at most) can be missing.
+                            self.log(
+                                "WiFi console: the board restarted since the last poll "
+                                f"(entry index went {self.wifi_console_last_id} -> {new_id.strip()}); "
+                                "its new boot log was captured in full. Lines from the last "
+                                "few seconds before the restart may be missing - "
+                                "serial/raw log may hold them",
+                                "warn"
+                            )
+                        elif missing:
                             self.log(
                                 f"WiFi console: {missing} console entr"
                                 f"{'y' if missing == 1 else 'ies'} lost between "

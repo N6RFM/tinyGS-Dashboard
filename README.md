@@ -272,7 +272,7 @@ What that means in practice:
 | A single poll fails (WiFi blip) | Nothing lost - the position is not advanced, the next poll fetches it. |
 | Dashboard stopped/restarted, device kept running | Ring is replayed on the next start (so you may see repeated lines - `parse_telemetry.py` dedupes frames). Anything that scrolled off while the dashboard was down is gone. |
 | Dashboard or WiFi down long enough to log >4000 bytes | Oldest entries lost. **The dashboard now writes a `WiFi console: N console entries lost between id X and Y` warning line** into the terminal and `stream_*.log`. |
-| Device reboots / watchdog hard reset | Ring clears; unpolled lines (up to ~2.3 s) are lost. Same warning is written. |
+| Device reboots / watchdog hard reset / opening the USB port (some boards reset when it opens) | Ring clears; unpolled lines (up to ~2.3 s) are lost. The dashboard recognizes the restart from the entry index going backwards and logs `the board restarted since the last poll`, noting the new boot log was captured in full - rather than a large, meaningless "entries lost" count. |
 | Response cut off mid-transfer | Same warning is written. |
 
 The gap warning works by arithmetic on the firmware's own entry index

@@ -399,6 +399,7 @@ class TinyGSServer:
         # hung board (a wrong/stale IP or password looks identical to a hang).
         self.wifi_panel_verified = False
         self._watchdog_warned_unverified = False
+        self.wifi_last_ok = None   # epoch seconds of the last successful /cs poll
         self.wifi_console_password = _saved.get("wifi_console_password", "")
         self._wifi_console_should_resume = bool(_saved.get("wifi_console_was_enabled"))
         self.wifi_console_last_id = "0"
@@ -1221,6 +1222,40 @@ class TinyGSServer:
             if silent_for > datetime.timedelta(hours=self.watchdog_silence_hours):
                 await self.reset_board(f"no telemetry frame for {silent_for}")
 
+    async def _heartbeat_loop(self, interval_s=600):
+        """Write a one-line status to the log every `interval_s` (default 10 min).
+
+        A quiet board writes NOTHING between satellite passes, so a log with no
+        new lines cannot tell "nothing happened" apart from "this program
+        stopped, hung, or lost its connection" - which is exactly the ambiguity
+        that made a missed pass impossible to diagnose. With a heartbeat:
+          - heartbeat lines present, no packets  -> capture was alive, board quiet
+          - heartbeat lines missing for a stretch -> the program was not running
+            (stopped, suspended, or its event loop hung)
+          - heartbeat says STALLED                -> running, but WiFi polling had
+            no successful poll recently (board unreachable, wrong IP, etc.)
+        It runs on the same event loop as polling, so it also stops if the loop
+        hangs - that absence IS the signal."""
+        while True:
+            await asyncio.sleep(interval_s)
+            now = time.time()
+            if self.connected:
+                ser = "serial connected"
+            else:
+                ser = "serial not connected"
+            if self.wifi_console_enabled:
+                if self.wifi_last_ok is None:
+                    wifi = "WiFi polling STALLED (no successful poll yet)"
+                else:
+                    age = int(now - self.wifi_last_ok)
+                    wifi = (f"WiFi polling OK (last good poll {age}s ago)" if age <= 30
+                            else f"WiFi polling STALLED (last good poll {age}s ago)")
+            else:
+                wifi = "WiFi polling stopped"
+            stalled = "STALLED" in wifi
+            self.log(f"Heartbeat: {ser}; {wifi}; {self.frames_received} packet(s) this session",
+                     "warn" if stalled else "normal")
+
     async def _wifi_console_poll_loop(self):
         """Repeatedly GET /cs?c2=<id> from the ESP32's local web dashboard,
         matching the same protocol its own JS page uses (see the id-passing
@@ -1271,6 +1306,7 @@ class TinyGSServer:
                         if resp.status != 200:
                             raise RuntimeError(f"HTTP {resp.status} from {url}")
                         self.wifi_panel_verified = True  # panel answered with valid auth
+                        self.wifi_last_ok = time.time()  # for the heartbeat's stall detection
                         text = await resp.text()
                         nl = text.find('\n')
                         if nl >= 0:
@@ -3052,6 +3088,8 @@ async def on_startup(app):
     # every check while server.watchdog_enabled is False, so there's no
     # need to tear it down and recreate it when toggled from the UI.
     server._watchdog_task = asyncio.create_task(server._watchdog_loop())
+    # Periodic liveness line in the log (see _heartbeat_loop for why).
+    server._heartbeat_task = asyncio.create_task(server._heartbeat_loop())
 
 
 app = web.Application()

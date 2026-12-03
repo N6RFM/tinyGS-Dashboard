@@ -290,6 +290,27 @@ packets are still sent to the TinyGS network over MQTT independently of all
 of this. Use **USB serial and WiFi Console together** for belt and braces:
 serial has the byte-exact `raw_*.bin` record, WiFi has the untruncated text.
 
+### Heartbeat: telling "quiet board" from "dashboard not running"
+
+Between satellite passes the board prints almost nothing, so a log with no
+new lines could mean either "nothing happened" or "the dashboard stopped,
+hung or lost its connection" - and after the fact you could not tell which.
+So every 10 minutes the dashboard writes one status line to the terminal and
+to `stream_*.log`:
+
+    Heartbeat: serial connected; WiFi polling OK (last good poll 2s ago); 3 packet(s) this session
+
+How to read the log afterwards:
+
+| What you see | What it means |
+|---|---|
+| Heartbeat lines present, no packets | Capture was running; the board simply heard nothing. |
+| Heartbeat lines missing for a stretch | The dashboard itself was not running (stopped, computer asleep, or hung). |
+| `WiFi polling STALLED` (shown as a warning) | The dashboard was running but had no successful poll recently - board unreachable, wrong IP/password, or WiFi down. |
+| `WiFi polling stopped` | Polling was switched off (Stop Polling, or never started). |
+
+Check with: `grep -h Heartbeat logs/stream_*.log | tail`
+
 **Telling sources apart:** lines from the WiFi poller are tagged with a
 cyan **🌐 WiFi** marker in the terminal; USB serial lines have no tag. This
 distinction also carries through to exported JSON telemetry - every frame

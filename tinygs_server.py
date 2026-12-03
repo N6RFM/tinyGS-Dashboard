@@ -127,6 +127,22 @@ PACKET_HDR_RE = re.compile(r'\bPacket \(\d+ bytes\):')
 _DEVICE_TS_RE = re.compile(r'^\d{1,2}:\d{2}:\d{2} ')
 
 
+def _normalize_host(value):
+    """Reduce whatever was typed/pasted into the WiFi Console IP box to a bare
+    host (optionally host:port) that the poller can safely embed in
+    f"http://{host}/cs?...". People naturally paste the browser address bar,
+    e.g. "http://192.168.113.209/" - which became "http://http://192.168.113.209//cs"
+    and a baffling "Name or service not known" for the host "http".
+    Strips whitespace, a leading http:// or https://, any path/query after the
+    host, and a trailing slash. Returns "" for empty input."""
+    v = (value or "").strip()
+    for scheme in ("http://", "https://"):
+        if v.lower().startswith(scheme):
+            v = v[len(scheme):]
+    v = v.split("/", 1)[0].split("?", 1)[0].split("#", 1)[0]
+    return v.strip()
+
+
 def _cs_gap_check(prev_id, new_id, entries_received):
     """Detect lost console entries from one /cs poll response.
 
@@ -362,7 +378,7 @@ class TinyGSServer:
         # automatically with no browser interaction needed at all.
         _saved = _load_config()
         self.wifi_console_enabled = False
-        self.wifi_console_ip = _saved.get("wifi_console_ip")
+        self.wifi_console_ip = _normalize_host(_saved.get("wifi_console_ip")) or None  # old configs may hold "http://ip/"
         # True once the board's web panel has answered at the CURRENT IP/password
         # this session. Until then the watchdog won't treat HTTP failures as a
         # hung board (a wrong/stale IP or password looks identical to a hang).
@@ -867,7 +883,7 @@ class TinyGSServer:
         the working credentials are persisted to disk (see _save_config)."""
         if self.wifi_console_enabled:
             return {"ok": False, "error": "WiFi console is already running"}
-        ip = (ip or "").strip() or (self.wifi_console_ip or "")
+        ip = _normalize_host(ip) or (self.wifi_console_ip or "")
         password = password or self.wifi_console_password or ""
         if not ip:
             return {"ok": False, "error": "ESP32 IP address is required"}

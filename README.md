@@ -241,6 +241,12 @@ or check your router), click **🌐 WiFi Console**, enter the IP and your
 device's **admin/AP password** (the same one you use to log into its web
 config panel), click **Start Polling**.
 
+Enter just the address (e.g. `192.168.113.209`). If you paste the whole
+browser address (`http://192.168.113.209/`) the dashboard strips the
+`http://` and trailing slash for you; before this was handled, a pasted URL
+produced `Cannot connect to host http:80 ... Name or service not known`
+(the program was trying to reach a host literally named `http`).
+
 The password is required, not optional - confirmed directly from the
 firmware source (`ConfigManager.cpp`: `handleRefreshConsole()` calls
 `server.authenticate(...)` and rejects the request entirely if it fails).

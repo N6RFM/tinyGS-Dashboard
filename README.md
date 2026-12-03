@@ -237,6 +237,41 @@ data ever comes through - if you forget it, the WiFi Console panel will
 show a 🟡 status with a specific `HTTP 401` error instead of the normal 🟢,
 so it's visible rather than silently doing nothing.
 
+### Is any console output lost? (ring buffer limits)
+
+The ESP32 does not stream its console to the WiFi poller; it keeps the most
+recent lines in a **fixed 4000-byte ring buffer** (`MAX_LOG_SIZE` in the
+firmware's `Logger.cpp`) and the poller reads from it every ~2.3 s. Old
+lines are overwritten as new ones arrive - this is the "scrolls off and is
+gone" behavior of the device's own web console. A 60-byte packet dump is
+roughly 500-600 bytes, so the ring holds about 7 packets' worth.
+
+What that means in practice:
+
+| Situation | Result |
+|---|---|
+| Normal operation (dashboard polling every 2.3 s) | Nothing lost - far less than 4000 bytes is logged between polls. |
+| A single poll fails (WiFi blip) | Nothing lost - the position is not advanced, the next poll fetches it. |
+| Dashboard stopped/restarted, device kept running | Ring is replayed on the next start (so you may see repeated lines - `parse_telemetry.py` dedupes frames). Anything that scrolled off while the dashboard was down is gone. |
+| Dashboard or WiFi down long enough to log >4000 bytes | Oldest entries lost. **The dashboard now writes a `WiFi console: N console entries lost between id X and Y` warning line** into the terminal and `stream_*.log`. |
+| Device reboots / watchdog hard reset | Ring clears; unpolled lines (up to ~2.3 s) are lost. Same warning is written. |
+| Response cut off mid-transfer | Same warning is written. |
+
+The gap warning works by arithmetic on the firmware's own entry index
+(1-255, wrapping): it knows how many entries should have arrived between two
+polls and flags any shortfall. It cannot recover the lost text - it only
+makes the loss visible instead of silent. Check for it with:
+
+    grep -h "console entr" ~/tinygs-dashboard/logs/stream_*.log
+
+Two limits no dashboard code can fix: lines the firmware itself drops
+before they reach the ring (its async log queue holds 30 messages and drops
+silently if full), and anything the device logged before the dashboard first
+connected and that had already scrolled out of the ring. The full satellite
+packets are still sent to the TinyGS network over MQTT independently of all
+of this. Use **USB serial and WiFi Console together** for belt and braces:
+serial has the byte-exact `raw_*.bin` record, WiFi has the untruncated text.
+
 **Telling sources apart:** lines from the WiFi poller are tagged with a
 cyan **🌐 WiFi** marker in the terminal; USB serial lines have no tag. This
 distinction also carries through to exported JSON telemetry - every frame

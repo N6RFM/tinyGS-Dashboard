@@ -119,6 +119,42 @@ _KNOWN_NON_TRUNCATION_SUFFIXES = (
 )
 
 
+def _cs_gap_check(prev_id, new_id, entries_received):
+    """Detect lost console entries from one /cs poll response.
+
+    The ESP32 firmware (Logger.cpp) keeps console output in a fixed 4000-byte
+    ring buffer. Each entry is tagged with an 8-bit index that cycles 1..255
+    (0 is never used), and the /cs handler replies with the index the *next*
+    entry will get. Entries evicted from the ring before we poll for them
+    are skipped silently by the firmware - no error, no marker - so the
+    only way to notice is arithmetic: ids prev_id .. new_id-1 (mod 255)
+    SHOULD have produced `expected` entries; if fewer arrived, the rest were
+    lost. Causes: ring overrun (more than ~4000 bytes logged between two
+    polls, e.g. after a long dashboard/WiFi outage during a busy pass),
+    a device reboot (ring and index restart at 1), or a response cut off
+    mid-body.
+
+    Returns the number of missing entries (int > 0), or None if nothing was
+    lost / the check does not apply.
+
+    Not applicable (returns None) when:
+      - prev_id is "0": first poll after start, firmware replays whole ring.
+      - new_id == prev_id: either nothing new, or exactly 255 entries
+        (index aliasing) - indistinguishable from the id alone.
+      - ids are not integers (unexpected response format).
+    Entries containing embedded newlines can only make `entries_received`
+    larger, so the check errs toward missing a gap, never inventing one."""
+    try:
+        prev, new = int(prev_id), int(new_id)
+    except (TypeError, ValueError):
+        return None
+    if prev == 0 or new == 0 or prev == new:
+        return None
+    expected = (new - prev) % 255
+    missing = expected - entries_received
+    return missing if missing > 0 else None
+
+
 def _is_truncated(text):
     """Best-effort UI hint: does this line look like it was cut short by
     the firmware's Serial TX buffer limit (see Log::AddLog() in the
@@ -1141,6 +1177,23 @@ class TinyGSServer:
                             new_id, new_content = text[:nl], text[nl + 1:]
                         else:
                             new_id, new_content = text, ''
+                        # Gap check BEFORE the id advances: compares the id we
+                        # asked from against the id the device says is next,
+                        # versus how many entries (one '\n' each, see
+                        # handleRefreshConsole) actually came back. See
+                        # _cs_gap_check for what a mismatch means.
+                        missing = _cs_gap_check(
+                            self.wifi_console_last_id, new_id.strip(),
+                            new_content.count('\n'))
+                        if missing:
+                            self.log(
+                                f"WiFi console: {missing} console entr"
+                                f"{'y' if missing == 1 else 'ies'} lost between "
+                                f"id {self.wifi_console_last_id} and {new_id.strip()} "
+                                f"(device ring buffer overrun, device reboot, or "
+                                f"cut-off response) - serial/raw log may hold them",
+                                "warn"
+                            )
                         if new_id:
                             self.wifi_console_last_id = new_id.strip()
                         for line in new_content.split('\n'):

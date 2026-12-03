@@ -181,6 +181,7 @@ reliable source for this kind of complete-frame extraction to begin with.
 | **Connect/Disconnect** | One-click serial port control |
 | **Auto-detect** | Finds CP2102, CH340, native USB ESP32s by USB vendor/product ID - see below |
 | **Live meters** | Frames received = radio packets received, not console lines (counted from the firmware's `Packet (N bytes):` line; the same packet seen over USB and WiFi counts once, and the board's replayed saved log at startup is not counted). Restarts at 0 on Connect, Start Polling, a board reboot, and Clear. Plus bytes, JSON objects, uptime |
+| **🎨 Theme** | Button cycles four looks for the whole page, including dialogs: **Dark** (default), **Light** (dark text on white), **High contrast dark** (bright text on pure black) and **High contrast light** (pure black text on white with strong borders and dark line colors). Remembered in the browser, so it survives reloads and server restarts. All colors are CSS variables at the top of the page's `<style>` block, so adding or tweaking a theme is a one-block edit |
 | **Scrollable console** | Visible scrollbar on the right of the console; the view follows new output only while you're at the bottom, so you can scroll up and read without being pulled back down. The pane draws the newest 1000 lines; older ones are in the log files |
 | **Filters** | View All / JSON / TX / RX / Errors only |
 | **📂 Logs** | Browse and view any saved log file (processed or raw) without leaving the browser |

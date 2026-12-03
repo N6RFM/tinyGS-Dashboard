@@ -1541,12 +1541,170 @@ async def index_handler(request):
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
   <title>TinyGS Dashboard</title>
+  <script>try { var _t = localStorage.getItem('theme'); if (_t) document.documentElement.setAttribute('data-theme', _t); } catch (e) { /* storage unavailable */ }</script>
   <style>
+    /* ---- Color themes ----------------------------------------------------
+       Every color below is a variable. :root holds the original dark theme;
+       the Theme button sets data-theme on <html> to swap the whole palette
+       (choice remembered in localStorage). Variable names are the dark
+       theme's hex values, so --c-111118 means 'page background' etc. */
+    :root {
+      --c-0a0a12: #0a0a12;
+      --c-0c0c14: #0c0c14;
+      --c-0d0d15: #0d0d15;
+      --c-111118: #111118;
+      --c-161624: #161624;
+      --c-1a1a28: #1a1a28;
+      --c-1e1e2e: #1e1e2e;
+      --c-1e1e30: #1e1e30;
+      --c-22c55e: #22c55e;
+      --c-22d3ee: #22d3ee;
+      --c-252540: #252540;
+      --c-2a2a3a: #2a2a3a;
+      --c-333340: #333340;
+      --c-34d399: #34d399;
+      --c-444: #444;
+      --c-444460: #444460;
+      --c-4a4a66: #4a4a66;
+      --c-4ade80: #4ade80;
+      --c-555570: #555570;
+      --c-60a5fa: #60a5fa;
+      --c-666680: #666680;
+      --c-6a6a8c: #6a6a8c;
+      --c-8888a0: #8888a0;
+      --c-a0a0b8: #a0a0b8;
+      --c-a78bfa: #a78bfa;
+      --c-b0b0c8: #b0b0c8;
+      --c-d0d0e0: #d0d0e0;
+      --c-e8e8f0: #e8e8f0;
+      --c-f0b429: #f0b429;
+      --c-f0f0f8: #f0f0f8;
+      --c-f87171: #f87171;
+      --c-fbbf24: #fbbf24;
+      --r-hover: rgba(255,255,255,0.03);
+      --r-badge: rgba(251, 191, 36, 0.15);
+      --r-dangerhover: rgba(248,113,113,0.1);
+      color-scheme: dark;
+    }
+    :root[data-theme="light"] {
+      --c-0a0a12: #ffffff;
+      --c-0c0c14: #ffffff;
+      --c-0d0d15: #ffffff;
+      --c-111118: #f4f5f9;
+      --c-161624: #eceef5;
+      --c-1a1a28: #ffffff;
+      --c-1e1e2e: #eef0f8;
+      --c-1e1e30: #f7f8fc;
+      --c-22c55e: #166534;
+      --c-22d3ee: #0e7490;
+      --c-252540: #e6e9f5;
+      --c-2a2a3a: #d4d7e3;
+      --c-333340: #c3c7d6;
+      --c-34d399: #047857;
+      --c-444: #9a9eb0;
+      --c-444460: #7a7e96;
+      --c-4a4a66: #a9aec4;
+      --c-4ade80: #15803d;
+      --c-555570: #666a84;
+      --c-60a5fa: #1d4ed8;
+      --c-666680: #5a5e78;
+      --c-6a6a8c: #8b91ab;
+      --c-8888a0: #4a4e66;
+      --c-a0a0b8: #33364a;
+      --c-a78bfa: #6d28d9;
+      --c-b0b0c8: #3a3d52;
+      --c-d0d0e0: #2a2d40;
+      --c-e8e8f0: #1b1d2a;
+      --c-f0b429: #92400e;
+      --c-f0f0f8: #111322;
+      --c-f87171: #b91c1c;
+      --c-fbbf24: #a16207;
+      --r-hover: rgba(0,0,0,0.04);
+      --r-badge: rgba(161,98,7,0.12);
+      --r-dangerhover: rgba(185,28,28,0.08);
+      color-scheme: light;
+    }
+    :root[data-theme="contrast"] {
+      --c-0a0a12: #000000;
+      --c-0c0c14: #000000;
+      --c-0d0d15: #000000;
+      --c-111118: #000000;
+      --c-161624: #101018;
+      --c-1a1a28: #0a0a0f;
+      --c-1e1e2e: #1c1c28;
+      --c-1e1e30: #14141c;
+      --c-22c55e: #3de06f;
+      --c-22d3ee: #4de8ff;
+      --c-252540: #22222e;
+      --c-2a2a3a: #55556a;
+      --c-333340: #66667c;
+      --c-34d399: #4dffc3;
+      --c-444: #777777;
+      --c-444460: #9a9ab0;
+      --c-4a4a66: #8a8aa6;
+      --c-4ade80: #5cff8a;
+      --c-555570: #a0a0b8;
+      --c-60a5fa: #7dc4ff;
+      --c-666680: #b0b0c4;
+      --c-6a6a8c: #b0b0cc;
+      --c-8888a0: #d0d0e0;
+      --c-a0a0b8: #ffffff;
+      --c-a78bfa: #c4b0ff;
+      --c-b0b0c8: #e6e6f0;
+      --c-d0d0e0: #ffffff;
+      --c-e8e8f0: #ffffff;
+      --c-f0b429: #ffd24d;
+      --c-f0f0f8: #ffffff;
+      --c-f87171: #ff8a8a;
+      --c-fbbf24: #ffd24d;
+      --r-hover: rgba(255,255,255,0.08);
+      --r-badge: rgba(255,210,77,0.2);
+      --r-dangerhover: rgba(255,138,138,0.15);
+      color-scheme: dark;
+    }
+    :root[data-theme="contrast-light"] {
+      --c-0a0a12: #ffffff;
+      --c-0c0c14: #ffffff;
+      --c-0d0d15: #ffffff;
+      --c-111118: #ffffff;
+      --c-161624: #f0f0f0;
+      --c-1a1a28: #ffffff;
+      --c-1e1e2e: #ececec;
+      --c-1e1e30: #f5f5f5;
+      --c-22c55e: #004d20;
+      --c-22d3ee: #005f73;
+      --c-252540: #e0e0e0;
+      --c-2a2a3a: #4a4a4a;
+      --c-333340: #3a3a3a;
+      --c-34d399: #005c3e;
+      --c-444: #666666;
+      --c-444460: #4a4a4a;
+      --c-4a4a66: #555555;
+      --c-4ade80: #006b2d;
+      --c-555570: #3a3a3a;
+      --c-60a5fa: #0033cc;
+      --c-666680: #2e2e2e;
+      --c-6a6a8c: #333333;
+      --c-8888a0: #1f1f1f;
+      --c-a0a0b8: #000000;
+      --c-a78bfa: #5b1fbf;
+      --c-b0b0c8: #1a1a1a;
+      --c-d0d0e0: #000000;
+      --c-e8e8f0: #000000;
+      --c-f0b429: #7a3f00;
+      --c-f0f0f8: #000000;
+      --c-f87171: #a30000;
+      --c-fbbf24: #8a4b00;
+      --r-hover: rgba(0,0,0,0.08);
+      --r-badge: rgba(138,75,0,0.15);
+      --r-dangerhover: rgba(163,0,0,0.1);
+      color-scheme: light;
+    }
     * { box-sizing: border-box; margin: 0; padding: 0; }
     body {
       font-family: "Ubuntu", "DejaVu Sans", system-ui, -apple-system, sans-serif;
-      background: #111118;
-      color: #e8e8f0;
+      background: var(--c-111118);
+      color: var(--c-e8e8f0);
       padding: 20px;
       min-height: 100vh;
     }
@@ -1556,7 +1714,7 @@ async def index_handler(request):
       align-items: center;
       margin-bottom: 20px;
       padding-bottom: 15px;
-      border-bottom: 1px solid #2a2a3a;
+      border-bottom: 1px solid var(--c-2a2a3a);
     }
     .header h2 {
       font-size: 20px;
@@ -1569,8 +1727,8 @@ async def index_handler(request):
       font-size: 11px;
       font-weight: 400;
       font-family: "Ubuntu Mono", monospace;
-      color: #666680;
-      background: #1a1a28;
+      color: var(--c-666680);
+      background: var(--c-1a1a28);
       padding: 2px 8px;
       border-radius: 4px;
       cursor: help;
@@ -1580,17 +1738,17 @@ async def index_handler(request):
       align-items: center;
       gap: 8px;
       font-size: 13px;
-      color: #8888a0;
+      color: var(--c-8888a0);
     }
     .status-dot {
       width: 10px;
       height: 10px;
       border-radius: 50%;
-      background: #444;
+      background: var(--c-444);
       transition: all 0.3s ease;
     }
     .status-dot.active {
-      background: #4ade80;
+      background: var(--c-4ade80);
       box-shadow: 0 0 0 3px rgba(74,222,128,0.2);
     }
     .meters {
@@ -1600,8 +1758,8 @@ async def index_handler(request):
       margin-bottom: 16px;
     }
     .meter {
-      background: #1a1a28;
-      border: 1px solid #2a2a3a;
+      background: var(--c-1a1a28);
+      border: 1px solid var(--c-2a2a3a);
       border-radius: 10px;
       padding: 16px;
     }
@@ -1609,18 +1767,18 @@ async def index_handler(request):
       font-size: 11px;
       text-transform: uppercase;
       letter-spacing: 0.05em;
-      color: #666680;
+      color: var(--c-666680);
       margin-bottom: 6px;
     }
     .meter-value {
       font-size: 26px;
       font-weight: 700;
       font-family: "Ubuntu Mono", "DejaVu Sans Mono", monospace;
-      color: #f0f0f8;
+      color: var(--c-f0f0f8);
     }
     .meter-sub {
       font-size: 11px;
-      color: #555570;
+      color: var(--c-555570);
       margin-top: 4px;
     }
     .filters {
@@ -1632,21 +1790,21 @@ async def index_handler(request):
     .filter-chip {
       padding: 5px 14px;
       border-radius: 6px;
-      border: 1px solid #333340;
-      background: #1a1a28;
+      border: 1px solid var(--c-333340);
+      background: var(--c-1a1a28);
       font-size: 12px;
-      color: #8888a0;
+      color: var(--c-8888a0);
       cursor: pointer;
       transition: all 0.15s ease;
       user-select: none;
     }
     .filter-chip:hover {
-      border-color: #555570;
+      border-color: var(--c-555570);
     }
     .filter-chip.active {
-      background: #e8e8f0;
-      color: #111118;
-      border-color: #e8e8f0;
+      background: var(--c-e8e8f0);
+      color: var(--c-111118);
+      border-color: var(--c-e8e8f0);
     }
     .controls {
       display: flex;
@@ -1657,22 +1815,22 @@ async def index_handler(request):
     }
     select {
       padding: 9px 14px;
-      background: #1a1a28;
-      color: #e8e8f0;
-      border: 1px solid #333340;
+      background: var(--c-1a1a28);
+      color: var(--c-e8e8f0);
+      border: 1px solid var(--c-333340);
       border-radius: 8px;
       font-size: 13px;
       outline: none;
     }
     select:focus {
-      border-color: #555570;
+      border-color: var(--c-555570);
     }
     button {
       padding: 9px 18px;
-      border: 1px solid #333340;
+      border: 1px solid var(--c-333340);
       border-radius: 8px;
-      background: #1e1e30;
-      color: #e8e8f0;
+      background: var(--c-1e1e30);
+      color: var(--c-e8e8f0);
       cursor: pointer;
       font-size: 13px;
       font-weight: 500;
@@ -1682,41 +1840,41 @@ async def index_handler(request):
       gap: 6px;
     }
     button:hover:not(:disabled) {
-      background: #252540;
-      border-color: #444460;
+      background: var(--c-252540);
+      border-color: var(--c-444460);
     }
     button:disabled {
       opacity: 0.35;
       cursor: not-allowed;
     }
     button.primary {
-      background: #4ade80;
-      color: #0a0a12;
-      border-color: #4ade80;
+      background: var(--c-4ade80);
+      color: var(--c-0a0a12);
+      border-color: var(--c-4ade80);
     }
     button.primary:hover:not(:disabled) {
-      background: #22c55e;
-      border-color: #22c55e;
+      background: var(--c-22c55e);
+      border-color: var(--c-22c55e);
     }
     button.danger {
-      border-color: #f87171;
-      color: #f87171;
+      border-color: var(--c-f87171);
+      color: var(--c-f87171);
     }
     button.danger:hover:not(:disabled) {
-      background: rgba(248,113,113,0.1);
+      background: var(--r-dangerhover);
     }
     .terminal {
-      background: #0d0d15;
-      border: 1px solid #2a2a3a;
+      background: var(--c-0d0d15);
+      border: 1px solid var(--c-2a2a3a);
       border-radius: 10px;
       overflow: hidden;
     }
     .term-header {
       padding: 12px 16px;
-      background: #161624;
-      border-bottom: 1px solid #2a2a3a;
+      background: var(--c-161624);
+      border-bottom: 1px solid var(--c-2a2a3a);
       font-size: 12px;
-      color: #666680;
+      color: var(--c-666680);
       display: flex;
       justify-content: space-between;
       align-items: center;
@@ -1730,11 +1888,11 @@ async def index_handler(request):
       width: 10px;
       height: 10px;
       border-radius: 50%;
-      border: 1px solid #333340;
+      border: 1px solid var(--c-333340);
     }
-    .term-dot.red { background: #f87171; }
-    .term-dot.yellow { background: #fbbf24; }
-    .term-dot.green { background: #4ade80; }
+    .term-dot.red { background: var(--c-f87171); }
+    .term-dot.yellow { background: var(--c-fbbf24); }
+    .term-dot.green { background: var(--c-4ade80); }
     .term-body {
       height: 420px;
       overflow-y: auto;
@@ -1742,19 +1900,19 @@ async def index_handler(request):
       font-family: "Ubuntu Mono", "DejaVu Sans Mono", monospace;
       font-size: 12px;
       line-height: 1.65;
-      color: #a0a0b8;
+      color: var(--c-a0a0b8);
     }
     /* Always-visible, easy-to-grab scrollbar (the old 6px, near-background-colored
        one was effectively invisible). overflow-y: scroll keeps the track shown
        even before the content is tall enough to scroll. */
     .term-body { overflow-y: scroll; }
     .term-body::-webkit-scrollbar { width: 14px; }
-    .term-body::-webkit-scrollbar-track { background: #161624; border-left: 1px solid #2a2a3a; }
-    .term-body::-webkit-scrollbar-thumb { background: #4a4a66; border-radius: 7px; border: 3px solid #161624; }
-    .term-body::-webkit-scrollbar-thumb:hover { background: #6a6a8c; }
+    .term-body::-webkit-scrollbar-track { background: var(--c-161624); border-left: 1px solid var(--c-2a2a3a); }
+    .term-body::-webkit-scrollbar-thumb { background: var(--c-4a4a66); border-radius: 7px; border: 3px solid var(--c-161624); }
+    .term-body::-webkit-scrollbar-thumb:hover { background: var(--c-6a6a8c); }
     /* Firefox and other browsers without ::-webkit-scrollbar */
     @supports not selector(::-webkit-scrollbar) {
-      .term-body { scrollbar-width: auto; scrollbar-color: #4a4a66 #161624; }
+      .term-body { scrollbar-width: auto; scrollbar-color: var(--c-4a4a66) var(--c-161624); }
     }
     .line {
       padding: 1px 0;
@@ -1766,34 +1924,34 @@ async def index_handler(request):
       to { opacity: 1; transform: translateX(0); }
     }
     .line:hover {
-      background: rgba(255,255,255,0.03);
+      background: var(--r-hover);
     }
     .line .ts {
-      color: #444460;
+      color: var(--c-444460);
       margin-right: 10px;
       user-select: none;
       font-size: 11px;
     }
-    .line.json { color: #60a5fa; }
-    .line.error { color: #f87171; }
-    .line.success { color: #4ade80; }
-    .line.warn { color: #fbbf24; }
-    .line.tx { color: #a78bfa; }
-    .line.rx { color: #34d399; }
+    .line.json { color: var(--c-60a5fa); }
+    .line.error { color: var(--c-f87171); }
+    .line.success { color: var(--c-4ade80); }
+    .line.warn { color: var(--c-fbbf24); }
+    .line.tx { color: var(--c-a78bfa); }
+    .line.rx { color: var(--c-34d399); }
     .trunc-badge {
       display: inline-block;
       margin-left: 8px;
       padding: 0 6px;
       border-radius: 4px;
-      background: rgba(251, 191, 36, 0.15);
-      color: #fbbf24;
+      background: var(--r-badge);
+      color: var(--c-fbbf24);
       font-size: 10px;
       cursor: help;
       user-select: none;
       vertical-align: middle;
     }
     .line .wifi-tag {
-      color: #22d3ee;
+      color: var(--c-22d3ee);
       font-weight: 600;
       margin-right: 4px;
     }
@@ -1802,10 +1960,10 @@ async def index_handler(request):
       justify-content: space-between;
       align-items: center;
       padding: 10px 16px;
-      background: #161624;
-      border-top: 1px solid #2a2a3a;
+      background: var(--c-161624);
+      border-top: 1px solid var(--c-2a2a3a);
       font-size: 11px;
-      color: #555570;
+      color: var(--c-555570);
     }
     .toast {
       position: fixed;
@@ -1813,8 +1971,8 @@ async def index_handler(request):
       right: 24px;
       padding: 12px 20px;
       border-radius: 8px;
-      background: #e8e8f0;
-      color: #111118;
+      background: var(--c-e8e8f0);
+      color: var(--c-111118);
       font-size: 13px;
       font-weight: 500;
       opacity: 0;
@@ -1834,7 +1992,7 @@ async def index_handler(request):
       align-items: center;
       justify-content: center;
       height: 200px;
-      color: #444460;
+      color: var(--c-444460);
       font-size: 13px;
       gap: 10px;
     }
@@ -1849,8 +2007,8 @@ async def index_handler(request):
     }
     .modal-overlay.show { display: flex; }
     .modal {
-      background: #161624;
-      border: 1px solid #2a2a3a;
+      background: var(--c-161624);
+      border: 1px solid var(--c-2a2a3a);
       border-radius: 12px;
       width: min(720px, 92vw);
       max-height: 82vh;
@@ -1863,19 +2021,19 @@ async def index_handler(request):
       justify-content: space-between;
       align-items: center;
       padding: 14px 18px;
-      border-bottom: 1px solid #2a2a3a;
+      border-bottom: 1px solid var(--c-2a2a3a);
     }
     .modal-header h3 { font-size: 15px; font-weight: 600; }
     .modal-close {
       background: none;
       border: none;
-      color: #8888a0;
+      color: var(--c-8888a0);
       font-size: 18px;
       cursor: pointer;
       line-height: 1;
       padding: 4px;
     }
-    .modal-close:hover { color: #e8e8f0; }
+    .modal-close:hover { color: var(--c-e8e8f0); }
     .modal-body { overflow-y: auto; padding: 10px; }
     .log-row {
       display: flex;
@@ -1886,11 +2044,11 @@ async def index_handler(request):
       cursor: pointer;
       font-size: 13px;
     }
-    .log-row:hover { background: #1e1e2e; }
-    .log-row.current { border: 1px solid #4ade80; }
-    .log-name { display: flex; align-items: center; gap: 8px; color: #e8e8f0; }
-    .log-meta { color: #666680; font-size: 11px; }
-    .log-empty { padding: 24px; text-align: center; color: #555570; font-size: 13px; }
+    .log-row:hover { background: var(--c-1e1e2e); }
+    .log-row.current { border: 1px solid var(--c-4ade80); }
+    .log-name { display: flex; align-items: center; gap: 8px; color: var(--c-e8e8f0); }
+    .log-meta { color: var(--c-666680); font-size: 11px; }
+    .log-empty { padding: 24px; text-align: center; color: var(--c-555570); font-size: 13px; }
     .log-viewer {
       display: none;
       position: fixed;
@@ -1902,8 +2060,8 @@ async def index_handler(request):
     }
     .log-viewer.show { display: flex; }
     .log-viewer-inner {
-      background: #0c0c14;
-      border: 1px solid #2a2a3a;
+      background: var(--c-0c0c14);
+      border: 1px solid var(--c-2a2a3a);
       border-radius: 12px;
       width: min(900px, 94vw);
       height: min(640px, 86vh);
@@ -1916,13 +2074,13 @@ async def index_handler(request):
       justify-content: space-between;
       align-items: center;
       padding: 12px 16px;
-      border-bottom: 1px solid #2a2a3a;
+      border-bottom: 1px solid var(--c-2a2a3a);
       font-size: 13px;
-      color: #b0b0c8;
+      color: var(--c-b0b0c8);
     }
     .log-viewer-header .actions { display: flex; gap: 8px; align-items: center; }
-    .log-viewer-header a { color: #8888a0; text-decoration: none; font-size: 12px; }
-    .log-viewer-header a:hover { color: #e8e8f0; }
+    .log-viewer-header a { color: var(--c-8888a0); text-decoration: none; font-size: 12px; }
+    .log-viewer-header a:hover { color: var(--c-e8e8f0); }
     .log-viewer-body {
       flex: 1;
       overflow: auto;
@@ -1930,7 +2088,7 @@ async def index_handler(request):
       padding: 14px 16px;
       font-family: "Ubuntu Mono", "DejaVu Sans Mono", monospace;
       font-size: 12px;
-      color: #d0d0e0;
+      color: var(--c-d0d0e0);
       white-space: pre-wrap;
       word-break: break-word;
     }
@@ -2005,6 +2163,9 @@ async def index_handler(request):
     <button id="btnWatchdog" onclick="openWatchdogModal()">
       <span>🐕</span> Watchdog
     </button>
+    <button id="btnTheme" onclick="cycleTheme()" title="Switch colors: Dark / Light / High contrast dark / High contrast light">
+      <span>🎨</span> Dark
+    </button>
   </div>
 
   <div class="terminal">
@@ -2069,7 +2230,7 @@ async def index_handler(request):
         <button class="modal-close" onclick="closeWifiConsoleModal()">✕</button>
       </div>
       <div class="modal-body" style="padding: 16px;">
-        <p style="color:#a0a0b8; font-size:13px; line-height:1.5; margin-bottom:14px;">
+        <p style="color:var(--c-a0a0b8); font-size:13px; line-height:1.5; margin-bottom:14px;">
           Polls your ESP32's own local web dashboard (the same one you'd
           visit in a browser at its IP address) for console text, over WiFi
           instead of USB serial. This source reads the firmware's complete,
@@ -2077,13 +2238,13 @@ async def index_handler(request):
           cut short, unlike the USB serial connection. Lines from this
           source appear in the terminal tagged <code>[WiFi]</code>.
         </p>
-        <p style="color:#a0a0b8; font-size:12px; line-height:1.5; margin-bottom:14px;">
+        <p style="color:var(--c-a0a0b8); font-size:12px; line-height:1.5; margin-bottom:14px;">
           This endpoint requires your device's <strong>admin/AP password</strong>
           (the same one you use to log into its web config panel) - the
           firmware rejects unauthenticated requests, which is why this field
           is required, not optional.
         </p>
-        <p id="wifiConsoleSavedHint" style="display:none; color:#4ade80; font-size:12px; margin-bottom:10px;">
+        <p id="wifiConsoleSavedHint" style="display:none; color:var(--c-4ade80); font-size:12px; margin-bottom:10px;">
           🔑 Using a previously saved IP/password - leave fields blank to
           reuse them, or fill in new values to update.
         </p>
@@ -2093,11 +2254,11 @@ async def index_handler(request):
           <button class="primary" onclick="startWifiConsole()">Start Polling</button>
         </div>
         <div id="wifiConsoleActiveInfo" style="display:none;">
-          <p id="wifiConsoleStatusLine" style="color:#4ade80; font-size:13px;">
+          <p id="wifiConsoleStatusLine" style="color:var(--c-4ade80); font-size:13px;">
             🟢 Polling <span id="wifiConsoleActiveIp"></span> -
             <span id="wifiConsoleLineCount">0</span> lines received
           </p>
-          <p id="wifiConsoleErrorLine" style="display:none; color:#f87171; font-size:12px; margin-top:-8px;"></p>
+          <p id="wifiConsoleErrorLine" style="display:none; color:var(--c-f87171); font-size:12px; margin-top:-8px;"></p>
           <button class="danger" onclick="stopWifiConsole()">Stop Polling</button>
         </div>
       </div>
@@ -2111,7 +2272,7 @@ async def index_handler(request):
         <button class="modal-close" onclick="closeWatchdogModal()">✕</button>
       </div>
       <div class="modal-body" style="padding: 16px;">
-        <p style="color:#a0a0b8; font-size:13px; line-height:1.5; margin-bottom:14px;">
+        <p style="color:var(--c-a0a0b8); font-size:13px; line-height:1.5; margin-bottom:14px;">
           Hard-resets the board (RTS pulse over the already-open serial
           connection, same technique esptool uses) if it looks stalled.
           Two independent triggers, either fires a reset: no telemetry
@@ -2120,7 +2281,7 @@ async def index_handler(request):
           respond for several checks in a row (a faster, stronger sign
           the board itself has actually hung).
         </p>
-        <p style="color:#f0b429; font-size:12px; line-height:1.5; margin-bottom:14px;">
+        <p style="color:var(--c-f0b429); font-size:12px; line-height:1.5; margin-bottom:14px;">
           ⚠ Set the silence timeout well past your normal gap between
           passes - a too-short timeout will reset a perfectly healthy,
           just-quiet receiver.
@@ -2133,7 +2294,7 @@ async def index_handler(request):
           </label>
         </div>
         <div style="display:flex; align-items:center; gap:10px; margin-bottom:16px;">
-          <label style="font-size:13px; color:#a0a0b8;">Silence timeout (hours)</label>
+          <label style="font-size:13px; color:var(--c-a0a0b8);">Silence timeout (hours)</label>
           <input type="number" id="watchdogSilenceInput" min="1" step="1" style="width:80px;"
                  onchange="saveWatchdogConfig()">
         </div>
@@ -2147,10 +2308,10 @@ async def index_handler(request):
 
         <button class="danger" onclick="resetBoardNow()">⚡ Reset Board Now</button>
 
-        <h4 style="margin-top:20px; margin-bottom:8px; font-size:13px; color:#a0a0b8;">Reset History</h4>
+        <h4 style="margin-top:20px; margin-bottom:8px; font-size:13px; color:var(--c-a0a0b8);">Reset History</h4>
         <table id="watchdogHistoryTable" style="width:100%; font-size:12px; border-collapse:collapse;">
           <tbody id="watchdogHistoryBody">
-            <tr><td style="color:#a0a0b8; padding:6px 0;">No resets yet</td></tr>
+            <tr><td style="color:var(--c-a0a0b8); padding:6px 0;">No resets yet</td></tr>
           </tbody>
         </table>
       </div>
@@ -2350,12 +2511,12 @@ async def index_handler(request):
       const body = document.getElementById('watchdogHistoryBody');
       const history = state.resetHistory || [];
       if (history.length === 0) {
-        body.innerHTML = '<tr><td style="color:#a0a0b8; padding:6px 0;">No resets yet</td></tr>';
+        body.innerHTML = '<tr><td style="color:var(--c-a0a0b8); padding:6px 0;">No resets yet</td></tr>';
       } else {
         body.innerHTML = history.map(h => `
           <tr>
-            <td style="padding:4px 8px 4px 0; white-space:nowrap; color:#a0a0b8;">${new Date(h.time).toLocaleString()}</td>
-            <td style="padding:4px 0;">${h.reason}${h.manual ? ' <span style="color:#4ade80;">(manual)</span>' : ''}</td>
+            <td style="padding:4px 8px 4px 0; white-space:nowrap; color:var(--c-a0a0b8);">${new Date(h.time).toLocaleString()}</td>
+            <td style="padding:4px 0;">${h.reason}${h.manual ? ' <span style="color:var(--c-4ade80);">(manual)</span>' : ''}</td>
           </tr>
         `).join('');
       }
@@ -2663,6 +2824,26 @@ async def index_handler(request):
       setTimeout(() => URL.revokeObjectURL(a.href), 1000);
       showToast('Saved ' + name);
     }
+
+    // ---- Theme switcher ---------------------------------------------------
+    // Cycles Dark -> Light -> High contrast dark -> High contrast light. The palette itself lives in the
+    // CSS variables near the top of <style>; this only sets data-theme on <html>
+    // and remembers the choice (the <head> script restores it before first paint).
+    const THEMES = ['dark', 'light', 'contrast', 'contrast-light'];
+    const THEME_LABELS = { dark: 'Dark', light: 'Light', contrast: 'High contrast dark', 'contrast-light': 'High contrast light' };
+    function applyTheme(t) {
+      if (!THEME_LABELS[t]) t = 'dark';
+      document.documentElement.setAttribute('data-theme', t);
+      const b = document.getElementById('btnTheme');
+      if (b) b.innerHTML = '<span>🎨</span> ' + THEME_LABELS[t];
+    }
+    function cycleTheme() {
+      const cur = document.documentElement.getAttribute('data-theme') || 'dark';
+      const next = THEMES[(THEMES.indexOf(cur) + 1) % THEMES.length];
+      applyTheme(next);
+      try { localStorage.setItem('theme', next); } catch (e) { /* storage unavailable */ }
+    }
+    applyTheme(document.documentElement.getAttribute('data-theme') || 'dark');
 
     function setFilter(f) {
       currentFilter = f;

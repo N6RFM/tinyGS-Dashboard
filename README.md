@@ -49,14 +49,14 @@ venv or the server won't start from that folder - that's why. Everything
 (venv, logs, the server script) actually lives in `~/tinyGS-Dashboard`.
 Always `cd` there before running anything manually.
 
-**Logs and saved settings are in a different folder.** The server writes its
-logs and `config.json` (saved WiFi Console IP/password, last USB device) to
-**`~/tinygs-dashboard/`** (all lowercase) - a path fixed in the code,
-independent of where the program itself is installed. If you run the
-dashboard from a folder with a different name or capitalization (an install
-folder like `~/tinyGS-Dashboard`, say), you will have two folders: the program
-in one and your logs/settings in `~/tinygs-dashboard/`. That's expected.
-Back up `~/tinygs-dashboard/` if you care about your logs and credentials.
+**Logs and saved settings live in that same folder.** The server writes
+`logs/` and `config.json` (saved WiFi Console IP/password, last USB device)
+right next to `tinygs_server.py`, wherever you put it, so one folder holds
+everything. Back that folder's `logs/` and `config.json` up if you care about
+your logs and credentials. (Versions before the fix for this wrote them to a
+fixed `~/tinygs-dashboard/` regardless of install location; if you have an
+older setup with data there, copy `logs/` and `config.json` into the folder
+you run the server from.)
 
 ## Auto-Start on Boot
 
@@ -79,7 +79,7 @@ since two processes end up fighting over the same serial port.
 
 ## Log Files
 
-Every session creates **two** files in `~/tinygs-dashboard/logs/` (see "Where things live" above), named with
+Every session creates **two** files in `logs/` (next to `tinygs_server.py` - see "Where things live" above), named with
 a UTC timestamp:
 
 | File | Contents |
@@ -181,7 +181,7 @@ reliable source for this kind of complete-frame extraction to begin with.
 | **Connect/Disconnect** | One-click serial port control |
 | **Auto-detect** | Finds CP2102, CH340, native USB ESP32s by USB vendor/product ID - see below |
 | **Live meters** | Frames received = radio packets received, not console lines (counted from the firmware's `Packet (N bytes):` line; the same packet seen over USB and WiFi counts once, and the board's replayed saved log at startup is not counted). Restarts at 0 on Connect, Start Polling, a board reboot, and Clear. Plus bytes, JSON objects, uptime |
-| **🎨 Theme** | Button cycles four looks for the whole page, including dialogs: **Dark** (default), **Light** (dark text on white), **High contrast dark** (bright text on pure black) and **High contrast light** (pure black text on white with strong borders and dark line colors). Remembered in the browser, so it survives reloads and server restarts. All colors are CSS variables at the top of the page's `<style>` block, so adding or tweaking a theme is a one-block edit |
+| **🎨 Theme** | Button cycles five looks for the whole page, including dialogs: **Dark** (default), **Medium** (soft slate gray, between dark and light - easiest on the eyes for long sessions), **Light** (dark text on white), **High contrast dark** (bright text on pure black) and **High contrast light** (pure black text on white with strong borders and dark line colors). Remembered in the browser, so it survives reloads and server restarts. All colors are CSS variables at the top of the page's `<style>` block, so adding or tweaking a theme is a one-block edit |
 | **Scrollable console** | Visible scrollbar on the right of the console; the view follows new output only while you're at the bottom, so you can scroll up and read without being pulled back down. The pane draws the newest 1000 lines; older ones are in the log files |
 | **Filters** | View All / JSON / TX / RX / Errors only |
 | **📂 Logs** | Browse and view any saved log file (processed or raw) without leaving the browser |
@@ -214,7 +214,7 @@ dropdown instead of relying on Auto-detect.
 **If more than one device matches** (e.g. two different CP2102-based
 gadgets connected at once), Auto-detect remembers which exact device
 actually worked on your last successful connection (saved to
-`~/tinygs-dashboard/config.json`, same as WiFi Console credentials) and
+`config.json` next to the server script, same as WiFi Console credentials) and
 prefers that one specifically on future attempts, rather than gambling on
 whichever one the OS happens to enumerate first. This matters most for the
 Watchdog's automatic reconnect-after-reset, which calls Auto-detect
@@ -274,7 +274,7 @@ The gap warning works by arithmetic on the firmware's own entry index
 polls and flags any shortfall. It cannot recover the lost text - it only
 makes the loss visible instead of silent. Check for it with:
 
-    grep -h "console entr" ~/tinygs-dashboard/logs/stream_*.log
+    grep -h "console entr" logs/stream_*.log        # run from the install folder
 
 Two limits no dashboard code can fix: lines the firmware itself drops
 before they reach the ring (its async log queue holds 30 messages and drops
@@ -292,7 +292,7 @@ tell, even after the fact, which connection a given decoded packet came
 through.
 
 **Credentials persist across restarts.** Once you've entered your IP and
-password successfully, they're saved to `~/tinygs-dashboard/config.json`
+password successfully, they're saved to `config.json` next to the server script
 (permissions locked to owner-only) - a server restart or `git pull` +
 upgrade won't make you re-enter them. If WiFi Console was actively polling
 when the server last stopped (a crash or restart, not a deliberate "Stop
@@ -304,7 +304,7 @@ only by OS file permissions (`chmod 600`), not encrypted. This is a
 deliberate convenience tradeoff intended for a personal, single-user
 machine. If that doesn't describe your setup, either don't use this feature
 (re-enter the password each session instead) or delete/edit
-`~/tinygs-dashboard/config.json` directly.
+`config.json` (next to the server script) directly.
 
 ## Watchdog
 
@@ -336,6 +336,17 @@ manually reset the board.
    actual conditions), that mismatched-endpoint bug is the first thing to
    suspect - update to the latest version if so.
 
+   **Safeguard against a wrong IP or password:** this check only counts
+   toward a reset once the board's web panel has answered successfully at
+   the current IP/password at least once since polling started. A panel that
+   has *never* answered is almost certainly a stale IP (the board got a new
+   DHCP address, or you switched boards) or a wrong password, and resetting
+   the board can't fix that - it only interrupts reception. In that case the
+   watchdog logs one warning (`...never answered since polling started...`)
+   and skips this trigger; fix the IP/password in the WiFi Console dialog
+   and it arms itself as soon as the panel responds. The silence-timeout
+   trigger above is unaffected.
+
 **How the reset works:** a brief RTS pulse over the already-open serial
 connection, with DTR held low throughout - the same technique `esptool`
 itself uses for a "hard reset," as opposed to a bootloader/download-mode
@@ -366,7 +377,7 @@ trusting the unattended version, or just as a quick manual power-cycle
 button you don't need physical access to the board for.
 
 **Settings persist across restarts**, saved to the same
-`~/tinygs-dashboard/config.json` used by WiFi Console (see above) - a
+`config.json` used by WiFi Console (see above) - a
 restart or `git pull` + upgrade won't reset your configured timeout back
 to default or silently re-disable it if you had it on.
 

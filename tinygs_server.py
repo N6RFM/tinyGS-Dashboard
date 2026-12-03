@@ -6,7 +6,7 @@ Code written by N6RFM with help from Claude AI
 
 - Reads serial from an ESP32 running TinyGS firmware
 - Serves a live web dashboard at http://localhost:5000
-- Auto-saves logs to ~/tinygs-dashboard/logs/ (both a processed, timestamped
+- Auto-saves logs to logs/ next to this script (both a processed, timestamped
   text log AND a raw unprocessed byte capture - see TinyGSServer.__init__)
 - Lets you browse/view saved log files from the dashboard itself (see the
   logs_list_handler / logs_file_handler routes and the "Logs" button in the UI)
@@ -203,8 +203,12 @@ def _is_truncated(text):
 SERIAL_PORT = None      # Auto-detect if None
 BAUD_RATE = 115200
 MAX_LINES = 2000        # in-memory + browser-side line history cap (see deque below)
-LOG_DIR = os.path.expanduser("~/tinygs-dashboard/logs")
-CONFIG_FILE = os.path.expanduser("~/tinygs-dashboard/config.json")
+# Logs and saved settings live NEXT TO THIS SCRIPT (not in a fixed home-folder
+# path), so a clone/install in any folder keeps everything together. realpath()
+# so running through a symlink still resolves to the real folder.
+BASE_DIR = os.path.dirname(os.path.realpath(__file__))
+LOG_DIR = os.path.join(BASE_DIR, "logs")
+CONFIG_FILE = os.path.join(BASE_DIR, "config.json")
 # ================================
 
 
@@ -255,8 +259,8 @@ def _save_config(config):
     explicit, documented tradeoff for convenience (avoiding re-entering it
     after every restart/upgrade) on what's assumed to be a personal,
     single-user machine. If that assumption doesn't hold for your setup,
-    don't rely on this - the file lives at CONFIG_FILE (~/tinygs-dashboard/
-    config.json) and can be deleted/edited manually, or this feature simply
+    don't rely on this - the file lives at CONFIG_FILE (config.json next to
+    this script) and can be deleted/edited manually, or this feature simply
     not used (re-enter the password each session instead).
 
     Merges `config` into whatever's already on disk rather than replacing
@@ -359,6 +363,11 @@ class TinyGSServer:
         _saved = _load_config()
         self.wifi_console_enabled = False
         self.wifi_console_ip = _saved.get("wifi_console_ip")
+        # True once the board's web panel has answered at the CURRENT IP/password
+        # this session. Until then the watchdog won't treat HTTP failures as a
+        # hung board (a wrong/stale IP or password looks identical to a hang).
+        self.wifi_panel_verified = False
+        self._watchdog_warned_unverified = False
         self.wifi_console_password = _saved.get("wifi_console_password", "")
         self._wifi_console_should_resume = bool(_saved.get("wifi_console_was_enabled"))
         self.wifi_console_last_id = "0"
@@ -872,6 +881,8 @@ class TinyGSServer:
         self.wifi_console_enabled = True
         self._refresh_session_start_time()
         self.frames_received = 0  # every Start Polling restarts the FRAMES RECEIVED meter
+        self.wifi_panel_verified = False       # new IP/password: prove it works before the watchdog trusts it
+        self._watchdog_warned_unverified = False
         self._wifi_console_task = asyncio.create_task(self._wifi_console_poll_loop())
         _save_config({
             "wifi_console_ip": ip,
@@ -1149,6 +1160,23 @@ class TinyGSServer:
                 continue
 
             alive = await self._check_wifi_panel_alive()
+            if alive is True:
+                self.wifi_panel_verified = True
+            elif alive is False and not self.wifi_panel_verified:
+                # The panel has NEVER answered at this IP/password this session,
+                # so this is almost certainly a wrong/stale IP or password, not a
+                # hung board - resetting the board cannot fix that and just
+                # interrupts reception (seen in practice after a device/IP change:
+                # repeated resets of a perfectly healthy board). Don't count it;
+                # say so once. The silence-hours trigger below still applies.
+                if not self._watchdog_warned_unverified:
+                    self._watchdog_warned_unverified = True
+                    self.log(
+                        f"Watchdog: the board's web panel at {self.wifi_console_ip} has never "
+                        "answered since polling started - treating it as a wrong IP/password, "
+                        "NOT a hung board, so it will not be reset for this. Check the "
+                        "WiFi Console IP and password.", "warn")
+                alive = None
             if alive is False:
                 http_fail_count += 1
                 if http_fail_count >= WATCHDOG_HTTP_FAILS_BEFORE_RESET:
@@ -1211,6 +1239,7 @@ class TinyGSServer:
                     async with session.get(url, timeout=timeout) as resp:
                         if resp.status != 200:
                             raise RuntimeError(f"HTTP {resp.status} from {url}")
+                        self.wifi_panel_verified = True  # panel answered with valid auth
                         text = await resp.text()
                         nl = text.find('\n')
                         if nl >= 0:
@@ -1700,6 +1729,44 @@ async def index_handler(request):
       --r-dangerhover: rgba(163,0,0,0.1);
       color-scheme: light;
     }
+    :root[data-theme="medium"] {
+      --c-0a0a12: #1d2330;
+      --c-0c0c14: #353c4a;
+      --c-0d0d15: #353c4a;
+      --c-111118: #3b4252;
+      --c-161624: #434c5e;
+      --c-1a1a28: #4a5368;
+      --c-1e1e2e: #4f586e;
+      --c-1e1e30: #4f586e;
+      --c-22c55e: #5fd68a;
+      --c-22d3ee: #67e8f9;
+      --c-252540: #5b6580;
+      --c-2a2a3a: #5b657b;
+      --c-333340: #6a7590;
+      --c-34d399: #6ee7b7;
+      --c-444: #7b869c;
+      --c-444460: #9aa4b8;
+      --c-4a4a66: #8792ab;
+      --c-4ade80: #7ee69d;
+      --c-555570: #a7b0c2;
+      --c-60a5fa: #8fc1ff;
+      --c-666680: #b4bccc;
+      --c-6a6a8c: #a3adc4;
+      --c-8888a0: #cdd3e0;
+      --c-a0a0b8: #e5e9f0;
+      --c-a78bfa: #c4b5fd;
+      --c-b0b0c8: #d8dee9;
+      --c-d0d0e0: #eceff4;
+      --c-e8e8f0: #f2f4f8;
+      --c-f0b429: #ffd666;
+      --c-f0f0f8: #ffffff;
+      --c-f87171: #ff9a9a;
+      --c-fbbf24: #ffd666;
+      --r-hover: rgba(255,255,255,0.05);
+      --r-badge: rgba(255,214,102,0.18);
+      --r-dangerhover: rgba(255,154,154,0.12);
+      color-scheme: dark;
+    }
     * { box-sizing: border-box; margin: 0; padding: 0; }
     body {
       font-family: "Ubuntu", "DejaVu Sans", system-ui, -apple-system, sans-serif;
@@ -2163,7 +2230,7 @@ async def index_handler(request):
     <button id="btnWatchdog" onclick="openWatchdogModal()">
       <span>🐕</span> Watchdog
     </button>
-    <button id="btnTheme" onclick="cycleTheme()" title="Switch colors: Dark / Light / High contrast dark / High contrast light">
+    <button id="btnTheme" onclick="cycleTheme()" title="Switch colors: Dark / Medium / Light / High contrast dark / High contrast light">
       <span>🎨</span> Dark
     </button>
   </div>
@@ -2605,6 +2672,7 @@ async def index_handler(request):
       document.getElementById('statusDot').classList.toggle('active', state.connected);
       document.getElementById('statusText').textContent = state.connected ? 'Connected' : 'Disconnected';
       if (typeof state.framesReceived === 'number') setFramesMeter(state.framesReceived);
+      if (state.logDir) serverLogDir = state.logDir;
       document.getElementById('mBytes').textContent = formatBytes(state.totalBytes);
       document.getElementById('mJson').textContent = (state.jsonFramesCount ?? (state.jsonFrames ? state.jsonFrames.length : 0)).toLocaleString();
       document.getElementById('mUptime').textContent = formatUptime(state.uptime);
@@ -2647,6 +2715,7 @@ async def index_handler(request):
     // (framesReceived rides on every line/state/status message); the client never
     // counts lines itself, since most console lines are not packets.
     let framesReceived = 0;
+    let serverLogDir = '';   // absolute log folder, from state/status (default for Save)
     function setFramesMeter(n) {
       framesReceived = n;
       document.getElementById('mFrames').textContent = n.toLocaleString();
@@ -2798,7 +2867,7 @@ async def index_handler(request):
 
       let last = '';
       try { last = localStorage.getItem('consoleSaveFolder') || ''; } catch (e) { /* storage unavailable */ }
-      const folder = window.prompt('Save console to which folder?\\n(a path inside your home folder, e.g. ~/Documents/tinygs - created if missing; leave empty for a normal browser download)', last || '~/tinygs-dashboard/logs');
+      const folder = window.prompt('Save console to which folder?\\n(a path inside your home folder, e.g. ~/Documents/tinygs - created if missing; leave empty for a normal browser download)', last || serverLogDir || '~');
       if (folder === null) return;  // cancelled
       if (folder.trim() !== '') {
         try {
@@ -2826,11 +2895,11 @@ async def index_handler(request):
     }
 
     // ---- Theme switcher ---------------------------------------------------
-    // Cycles Dark -> Light -> High contrast dark -> High contrast light. The palette itself lives in the
+    // Cycles Dark -> Medium -> Light -> High contrast dark -> High contrast light. The palette itself lives in the
     // CSS variables near the top of <style>; this only sets data-theme on <html>
     // and remembers the choice (the <head> script restores it before first paint).
-    const THEMES = ['dark', 'light', 'contrast', 'contrast-light'];
-    const THEME_LABELS = { dark: 'Dark', light: 'Light', contrast: 'High contrast dark', 'contrast-light': 'High contrast light' };
+    const THEMES = ['dark', 'medium', 'light', 'contrast', 'contrast-light'];
+    const THEME_LABELS = { dark: 'Dark', medium: 'Medium', light: 'Light', contrast: 'High contrast dark', 'contrast-light': 'High contrast light' };
     function applyTheme(t) {
       if (!THEME_LABELS[t]) t = 'dark';
       document.documentElement.setAttribute('data-theme', t);

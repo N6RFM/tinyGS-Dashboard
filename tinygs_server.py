@@ -119,6 +119,14 @@ _KNOWN_NON_TRUNCATION_SUFFIXES = (
 )
 
 
+# The firmware prints this exactly once per successfully received radio packet
+# (Radio.cpp: Log::consoleAsync("Packet (%u bytes):") only when RadioLib reports
+# no error and length > 0). It is the marker the FRAMES RECEIVED meter counts.
+PACKET_HDR_RE = re.compile(r'\bPacket \(\d+ bytes\):')
+# Device-clock prefix ("HH:MM:SS ") the firmware puts on every console line.
+_DEVICE_TS_RE = re.compile(r'^\d{1,2}:\d{2}:\d{2} ')
+
+
 def _cs_gap_check(prev_id, new_id, entries_received):
     """Detect lost console entries from one /cs poll response.
 
@@ -276,6 +284,16 @@ class TinyGSServer:
         self.lines = deque(maxlen=MAX_LINES)
         self.json_frames = []
         self.total_bytes = 0
+        # Radio packets received since the session started (reset on new session /
+        # connect / Start Polling / board reboot / Clear). Counts the firmware's
+        # 'Packet (N bytes):' header lines, NOT every console line.
+        self.frames_received = 0
+        # Packet headers recently counted, so one packet seen over BOTH USB serial
+        # and the WiFi console is only counted once (see log()).
+        self._recent_packet_keys = deque(maxlen=64)
+        # True while the poller logs the board's saved-log replay at start: those
+        # packets arrived before this session, so they are not counted.
+        self._suppress_frame_count = False
         self.connected = False
         self.ser = None
         self.clients = set()
@@ -410,6 +428,9 @@ class TinyGSServer:
         any_active = self.connected or self.wifi_console_enabled
         if any_active and self.session_start_time is None:
             self.session_start_time = datetime.datetime.now()
+            # New session: the FRAMES RECEIVED meter restarts with UPTIME. Only this
+            # counter resets - json_frames/lines are kept so nothing exportable is lost.
+            self.frames_received = 0
         elif not any_active:
             self.session_start_time = None
 
@@ -457,6 +478,23 @@ class TinyGSServer:
 
         with self._lock:
             self.lines.append(entry)
+            # The firmware prints this banner once per boot (visible on both USB
+            # serial and the WiFi console), so it marks a board restart: the
+            # meter restarts there and counts the banner line itself.
+            if 'Controls ---' in text:
+                self.frames_received = 0
+                self._recent_packet_keys.clear()
+            # Count received packets only. The same packet arrives as identical text
+            # (device-clock prefix included) over serial and WiFi, so it is keyed on
+            # that text and counted once. Lines without a device clock prefix can't
+            # be told apart, so they are never treated as duplicates.
+            if PACKET_HDR_RE.search(text) and not self._suppress_frame_count:
+                key = text.strip()
+                if key.startswith('[WiFi] '):
+                    key = key[len('[WiFi] '):]
+                if not _DEVICE_TS_RE.match(key) or key not in self._recent_packet_keys:
+                    self.frames_received += 1
+                    self._recent_packet_keys.append(key)
             self.total_bytes += len(text.encode('utf-8'))
 
             # Extract JSON frames
@@ -508,7 +546,7 @@ class TinyGSServer:
         dead = set()
         for ws in self.clients:
             try:
-                await ws.send_json({"type": "line", "data": entry})
+                await ws.send_json({"type": "line", "data": entry, "framesReceived": self.frames_received})
             except:
                 dead.add(ws)
         self.clients -= dead
@@ -735,6 +773,7 @@ class TinyGSServer:
             self.connected = True
             self.start_time = datetime.datetime.now()
             self._refresh_session_start_time()
+            self.frames_received = 0  # every (re)connect restarts the FRAMES RECEIVED meter
             self.log(f"Connected to {port} @ {BAUD_RATE} baud", "success")
 
             # Remember this device's VID:PID for future auto-detect
@@ -832,6 +871,7 @@ class TinyGSServer:
         self.wifi_console_lines_received = 0
         self.wifi_console_enabled = True
         self._refresh_session_start_time()
+        self.frames_received = 0  # every Start Polling restarts the FRAMES RECEIVED meter
         self._wifi_console_task = asyncio.create_task(self._wifi_console_poll_loop())
         _save_config({
             "wifi_console_ip": ip,
@@ -1194,14 +1234,21 @@ class TinyGSServer:
                                 f"cut-off response) - serial/raw log may hold them",
                                 "warn"
                             )
+                        # First poll of a session (id "0") returns the board's whole saved
+                        # log: not counted toward FRAMES RECEIVED (see _suppress_frame_count).
+                        was_first_poll = (self.wifi_console_last_id == "0")
                         if new_id:
                             self.wifi_console_last_id = new_id.strip()
-                        for line in new_content.split('\n'):
-                            line = line.strip()
-                            if line:
-                                self.wifi_console_lines_received += 1
-                                line_type = self._detect_type(line)
-                                self.log(f"[WiFi] {line}", line_type, source="wifi")
+                        self._suppress_frame_count = was_first_poll
+                        try:
+                            for line in new_content.split('\n'):
+                                line = line.strip()
+                                if line:
+                                    self.wifi_console_lines_received += 1
+                                    line_type = self._detect_type(line)
+                                    self.log(f"[WiFi] {line}", line_type, source="wifi")
+                        finally:
+                            self._suppress_frame_count = False
 
                     # Success - clear any prior error state
                     if self.wifi_console_error_logged:
@@ -1248,6 +1295,7 @@ class TinyGSServer:
                 "lines": list(self.lines),
                 "jsonFrames": self.json_frames,
                 "totalBytes": self.total_bytes,
+                "framesReceived": self.frames_received,
                 "uptime": (datetime.datetime.now() - self.session_start_time).total_seconds() if self.session_start_time else 0,
                 "ports": [p.device for p in serial.tools.list_ports.comports()],
                 "logDir": LOG_DIR,
@@ -1276,6 +1324,7 @@ class TinyGSServer:
                 "connected": self.connected,
                 "jsonFramesCount": len(self.json_frames),
                 "totalBytes": self.total_bytes,
+                "framesReceived": self.frames_received,
                 "uptime": (datetime.datetime.now() - self.session_start_time).total_seconds() if self.session_start_time else 0,
                 "ports": [p.device for p in serial.tools.list_ports.comports()],
                 "logDir": LOG_DIR,
@@ -1336,6 +1385,45 @@ async def logs_file_handler(request):
     return web.Response(text=content, content_type="text/plain")
 
 
+async def save_console_handler(request):
+    """POST /save_console  {folder, text}  ->  {ok, path} | {ok:false, error}
+
+    Backs the Save button's "choose a folder" option: the browser can't
+    write to an arbitrary folder by itself on a plain-http page, but this
+    server runs on the user's own machine and can. Because the dashboard
+    listens on 0.0.0.0, this endpoint is deliberately narrow:
+      - the folder must resolve to somewhere inside the user's HOME,
+      - the file NAME is generated here (tinygs_console_<UTC>.txt), never
+        taken from the request,
+      - the file is created exclusively (mode 'x'): an existing file is
+        never overwritten,
+      - the body is plain text only, size-capped.
+    """
+    try:
+        body = await request.json()
+    except Exception:
+        return web.json_response({"ok": False, "error": "bad request"}, status=400)
+    folder = str(body.get("folder", "")).strip()
+    text = body.get("text", "")
+    if not folder or not isinstance(text, str) or not text:
+        return web.json_response({"ok": False, "error": "folder and text are required"}, status=400)
+    if len(text) > 5_000_000:
+        return web.json_response({"ok": False, "error": "text too large"}, status=413)
+    home = os.path.realpath(os.path.expanduser("~"))
+    target = os.path.realpath(os.path.expanduser(folder))
+    if target != home and not target.startswith(home + os.sep):
+        return web.json_response({"ok": False, "error": f"folder must be inside {home}"}, status=400)
+    name = "tinygs_console_" + datetime.datetime.now(datetime.timezone.utc).strftime("%Y%m%d_%H%M%SZ") + ".txt"
+    path = os.path.join(target, name)
+    try:
+        os.makedirs(target, exist_ok=True)
+        with open(path, "x", encoding="utf-8") as f:
+            f.write(text if text.endswith("\n") else text + "\n")
+    except Exception as e:
+        return web.json_response({"ok": False, "error": str(e)}, status=500)
+    return web.json_response({"ok": True, "path": path})
+
+
 async def websocket_handler(request):
     """The one WebSocket endpoint (/ws) driving the whole live UI.
 
@@ -1385,6 +1473,7 @@ async def websocket_handler(request):
                     server.lines.clear()
                     server.json_frames.clear()
                     server.total_bytes = 0
+                    server.frames_received = 0
                     for c in server.clients:
                         try: await c.send_json({"type": "cleared"})
                         except: pass
@@ -1655,9 +1744,18 @@ async def index_handler(request):
       line-height: 1.65;
       color: #a0a0b8;
     }
-    .term-body::-webkit-scrollbar { width: 6px; }
-    .term-body::-webkit-scrollbar-track { background: transparent; }
-    .term-body::-webkit-scrollbar-thumb { background: #333340; border-radius: 3px; }
+    /* Always-visible, easy-to-grab scrollbar (the old 6px, near-background-colored
+       one was effectively invisible). overflow-y: scroll keeps the track shown
+       even before the content is tall enough to scroll. */
+    .term-body { overflow-y: scroll; }
+    .term-body::-webkit-scrollbar { width: 14px; }
+    .term-body::-webkit-scrollbar-track { background: #161624; border-left: 1px solid #2a2a3a; }
+    .term-body::-webkit-scrollbar-thumb { background: #4a4a66; border-radius: 7px; border: 3px solid #161624; }
+    .term-body::-webkit-scrollbar-thumb:hover { background: #6a6a8c; }
+    /* Firefox and other browsers without ::-webkit-scrollbar */
+    @supports not selector(::-webkit-scrollbar) {
+      .term-body { scrollbar-width: auto; scrollbar-color: #4a4a66 #161624; }
+    }
     .line {
       padding: 1px 0;
       border-bottom: 1px solid transparent;
@@ -1851,7 +1949,7 @@ async def index_handler(request):
     <div class="meter">
       <div class="meter-label">Frames Received</div>
       <div class="meter-value" id="mFrames">0</div>
-      <div class="meter-sub">total lines</div>
+      <div class="meter-sub">packets received</div>
     </div>
     <div class="meter">
       <div class="meter-label">Bytes Streamed</div>
@@ -1882,6 +1980,12 @@ async def index_handler(request):
     <select id="portSelect"><option>Auto-detect</option></select>
     <button class="primary" id="btnConnect" onclick="toggleConnect()">
       <span>▶</span> Connect
+    </button>
+    <button id="btnCopy" onclick="copyConsole()" title="Copy the console text (respecting the current filter) to the clipboard">
+      <span>📋</span> Copy
+    </button>
+    <button id="btnSave" onclick="saveConsole()" title="Save the console text (respecting the current filter) as a .txt file">
+      <span>💾</span> Save
     </button>
     <button id="btnClear" onclick="sendAction('clear')" disabled>
       <span>🗑</span> Clear
@@ -2311,8 +2415,13 @@ async def index_handler(request):
         const msg = JSON.parse(e.data);
         if (msg.type === 'state') updateState(msg.data);
         if (msg.type === 'status') updateStatusUI(msg.data);
-        if (msg.type === 'line') addLine(msg.data);
-        if (msg.type === 'cleared') { lines = []; render(); showToast('Terminal cleared'); }
+        if (msg.type === 'line') {
+          addLine(msg.data);
+          // Server-authoritative count rides along with every line so resets
+          // (connect, Start Polling, board reboot) show up immediately.
+          if (typeof msg.framesReceived === 'number') setFramesMeter(msg.framesReceived);
+        }
+        if (msg.type === 'cleared') { lines = []; setFramesMeter(0); render(); showToast('Terminal cleared'); }
         if (msg.type === 'exported') showToast('Exported: ' + msg.data.file.split('/').pop());
         if (msg.type === 'result') handleResult(msg.data);
         if (msg.type === 'ports') updatePortList(msg.data);
@@ -2334,6 +2443,7 @@ async def index_handler(request):
       isConnected = state.connected;
       document.getElementById('statusDot').classList.toggle('active', state.connected);
       document.getElementById('statusText').textContent = state.connected ? 'Connected' : 'Disconnected';
+      if (typeof state.framesReceived === 'number') setFramesMeter(state.framesReceived);
       document.getElementById('mBytes').textContent = formatBytes(state.totalBytes);
       document.getElementById('mJson').textContent = (state.jsonFramesCount ?? (state.jsonFrames ? state.jsonFrames.length : 0)).toLocaleString();
       document.getElementById('mUptime').textContent = formatUptime(state.uptime);
@@ -2367,22 +2477,36 @@ async def index_handler(request):
     function updateState(state) {
       // Full state load (initial websocket connection): includes `lines`.
       lines = state.lines;
-      document.getElementById('mFrames').textContent = state.lines.length.toLocaleString();
+      if (typeof state.framesReceived !== 'number') setFramesMeter(state.lines.length);
       updateStatusUI(state);
       render();
+    }
+
+    // FRAMES RECEIVED meter = radio packets received. Entirely server-authoritative
+    // (framesReceived rides on every line/state/status message); the client never
+    // counts lines itself, since most console lines are not packets.
+    let framesReceived = 0;
+    function setFramesMeter(n) {
+      framesReceived = n;
+      document.getElementById('mFrames').textContent = n.toLocaleString();
     }
 
     function addLine(entry) {
       // Mirrors the server's deque(maxlen=MAX_LINES) cap client-side so this
       // array can't grow unbounded over a long session.
+      // Follow new output only if the view is already at (or within a few
+      // lines of) the bottom. If you have scrolled up to read something, stay
+      // put - jumping to the bottom on every incoming line made scrolling
+      // impossible. Scroll back down to the bottom to resume following.
+      const nearBottom = terminal.scrollHeight - terminal.scrollTop - terminal.clientHeight < 40;
       lines.push(entry);
       if (lines.length > 2000) lines.shift();
       render();
-      setTimeout(() => terminal.scrollTop = terminal.scrollHeight, 10);
+      if (nearBottom) setTimeout(() => terminal.scrollTop = terminal.scrollHeight, 10);
     }
 
     function render() {
-      // Rebuilds the terminal pane's DOM from `lines`. Only the newest 400
+      // Rebuilds the terminal pane's DOM from `lines`. Only the newest 1000
       // (post-filter) lines are actually rendered - past that, rebuilding
       // innerHTML on every incoming line gets visibly slow. Nothing is lost:
       // the full history up to `lines.length` still lives in memory and in
@@ -2400,7 +2524,7 @@ async def index_handler(request):
         return;
       }
 
-      const toShow = filtered.slice(-400);
+      const toShow = filtered.slice(-1000);
       terminal.innerHTML = toShow.map(l => {
         const cls = l.type || 'normal';
         // Firmware-side truncation badge: see TRUNCATION_MARKER_RE (backend)
@@ -2427,6 +2551,117 @@ async def index_handler(request):
         return `<div class="line ${cls}"><span class="ts">${l.time}</span>${wifiTag}${bodyText}${truncBadge}</div>`;
       }).join('');
       document.getElementById('lineCount').textContent = filtered.length.toLocaleString() + ' lines';
+    }
+
+    // ---- Copy / Save console -------------------------------------------
+    // Both act on `lines` (the in-memory history, up to 2000 lines - the same
+    // cap as the server's deque), filtered by the active filter chip, NOT
+    // just the newest 1000 that render() draws. Each line is formatted the
+    // same way as the server-side stream_*.log files:
+    //   [YYYY-MM-DD HH:MM:SS.mmmZ (+HH:MM local)] text
+    // (UTC timestamp from the server, local offset from this browser, which
+    // is the same machine/timezone in the normal localhost setup). Lines
+    // that scrolled out of the 2000-line window are only in the log files.
+    function consoleAsText() {
+      const filtered = currentFilter === 'all' ? lines : lines.filter(l => l.type === currentFilter);
+      return filtered.map(l => {
+        let stamp = l.time;
+        try {
+          const d = new Date(l.timestamp);
+          const off = -d.getTimezoneOffset();
+          const sign = off >= 0 ? '+' : '-';
+          const oh = String(Math.floor(Math.abs(off) / 60)).padStart(2, '0');
+          const om = String(Math.abs(off) % 60).padStart(2, '0');
+          stamp = d.toISOString().replace('T', ' ').replace('Z', '') + 'Z (' + sign + oh + ':' + om + ' local)';
+        } catch (e) { /* fall back to the local display time */ }
+        return '[' + stamp + '] ' + l.text;
+      }).join('\\n');
+    }
+
+    function copyConsole() {
+      const text = consoleAsText();
+      if (!text) { showToast('Nothing to copy'); return; }
+      const n = text.split('\\n').length;
+      const done = () => showToast('Copied ' + n.toLocaleString() + ' lines');
+      // navigator.clipboard only exists in a "secure context" (https or
+      // localhost); this page is often opened as http://0.0.0.0:5000, where
+      // it is undefined - so fall back to a hidden textarea + execCommand.
+      if (navigator.clipboard && window.isSecureContext) {
+        navigator.clipboard.writeText(text).then(done, () => fallbackCopy(text, done));
+      } else {
+        fallbackCopy(text, done);
+      }
+    }
+
+    function fallbackCopy(text, done) {
+      const ta = document.createElement('textarea');
+      ta.value = text;
+      ta.style.position = 'fixed';
+      ta.style.opacity = '0';
+      document.body.appendChild(ta);
+      ta.select();
+      let ok = false;
+      try { ok = document.execCommand('copy'); } catch (e) { ok = false; }
+      document.body.removeChild(ta);
+      if (ok) done(); else showToast('Copy failed - use Save instead');
+    }
+
+    // Save: three paths, tried in this order.
+    //  1. Native "Save as" dialog (showSaveFilePicker) - lets you pick ANY
+    //     folder, but browsers only offer it on https/localhost pages, so it
+    //     is usually missing on http://0.0.0.0:5000.
+    //  2. Otherwise ask for a folder path (remembered in localStorage) and have
+    //     the server write the file there (/save_console; restricted to your
+    //     home directory, see save_console_handler).
+    //  3. If the folder box is left empty, a normal browser download.
+    async function saveConsole() {
+      const text = consoleAsText();
+      if (!text) { showToast('Nothing to save'); return; }
+      const d = new Date();
+      const pad = (x) => String(x).padStart(2, '0');
+      const name = 'tinygs_console_' + d.getUTCFullYear() + pad(d.getUTCMonth() + 1) + pad(d.getUTCDate())
+                 + '_' + pad(d.getUTCHours()) + pad(d.getUTCMinutes()) + pad(d.getUTCSeconds()) + 'Z.txt';
+
+      if (window.showSaveFilePicker && window.isSecureContext) {
+        try {
+          const h = await window.showSaveFilePicker({ suggestedName: name, types: [{ description: 'Text', accept: { 'text/plain': ['.txt'] } }] });
+          const w = await h.createWritable();
+          await w.write(text + '\\n');
+          await w.close();
+          showToast('Saved ' + h.name);
+          return;
+        } catch (e) {
+          if (e && e.name === 'AbortError') return;   // user cancelled the dialog
+        }
+      }
+
+      let last = '';
+      try { last = localStorage.getItem('consoleSaveFolder') || ''; } catch (e) { /* storage unavailable */ }
+      const folder = window.prompt('Save console to which folder?\\n(a path inside your home folder, e.g. ~/Documents/tinygs - created if missing; leave empty for a normal browser download)', last || '~/tinygs-dashboard/logs');
+      if (folder === null) return;  // cancelled
+      if (folder.trim() !== '') {
+        try {
+          const r = await fetch('/save_console', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ folder: folder.trim(), text: text }) });
+          const j = await r.json();
+          if (j.ok) {
+            try { localStorage.setItem('consoleSaveFolder', folder.trim()); } catch (e) { /* ignore */ }
+            showToast('Saved ' + j.path);
+            return;
+          }
+          showToast('Save failed: ' + j.error);
+          return;
+        } catch (e) { showToast('Save failed: ' + e); return; }
+      }
+
+      const blob = new Blob([text + '\\n'], { type: 'text/plain' });
+      const a = document.createElement('a');
+      a.href = URL.createObjectURL(blob);
+      a.download = name;
+      document.body.appendChild(a);
+      a.click();
+      document.body.removeChild(a);
+      setTimeout(() => URL.revokeObjectURL(a.href), 1000);
+      showToast('Saved ' + name);
     }
 
     function setFilter(f) {
@@ -2530,6 +2765,7 @@ app.router.add_get('/', index_handler)
 app.router.add_get('/ws', websocket_handler)
 app.router.add_get('/logs', logs_list_handler)
 app.router.add_get('/logs/{filename}', logs_file_handler)
+app.router.add_post('/save_console', save_console_handler)
 app.on_startup.append(on_startup)
 
 

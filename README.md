@@ -49,6 +49,15 @@ venv or the server won't start from that folder - that's why. Everything
 (venv, logs, the server script) actually lives in `~/tinyGS-Dashboard`.
 Always `cd` there before running anything manually.
 
+**Logs and saved settings are in a different folder.** The server writes its
+logs and `config.json` (saved WiFi Console IP/password, last USB device) to
+**`~/tinygs-dashboard/`** (all lowercase) - a path fixed in the code,
+independent of where the program itself is installed. If you run the
+dashboard from a folder with a different name or capitalization (an install
+folder like `~/tinyGS-Dashboard`, say), you will have two folders: the program
+in one and your logs/settings in `~/tinygs-dashboard/`. That's expected.
+Back up `~/tinygs-dashboard/` if you care about your logs and credentials.
+
 ## Auto-Start on Boot
 
 ```bash
@@ -70,7 +79,7 @@ since two processes end up fighting over the same serial port.
 
 ## Log Files
 
-Every session creates **two** files in `~/tinyGS-Dashboard/logs/`, named with
+Every session creates **two** files in `~/tinygs-dashboard/logs/` (see "Where things live" above), named with
 a UTC timestamp:
 
 | File | Contents |
@@ -171,13 +180,15 @@ reliable source for this kind of complete-frame extraction to begin with.
 |---------|-------------|
 | **Connect/Disconnect** | One-click serial port control |
 | **Auto-detect** | Finds CP2102, CH340, native USB ESP32s by USB vendor/product ID - see below |
-| **Live meters** | Frame count, bytes, JSON objects, uptime |
+| **Live meters** | Frames received = radio packets received, not console lines (counted from the firmware's `Packet (N bytes):` line; the same packet seen over USB and WiFi counts once, and the board's replayed saved log at startup is not counted). Restarts at 0 on Connect, Start Polling, a board reboot, and Clear. Plus bytes, JSON objects, uptime |
+| **Scrollable console** | Visible scrollbar on the right of the console; the view follows new output only while you're at the bottom, so you can scroll up and read without being pulled back down. The pane draws the newest 1000 lines; older ones are in the log files |
 | **Filters** | View All / JSON / TX / RX / Errors only |
 | **📂 Logs** | Browse and view any saved log file (processed or raw) without leaving the browser |
 | **🌐 WiFi Console** | Polls the ESP32's own local web dashboard over WiFi for guaranteed-complete console text (bypasses the USB serial buffer limit entirely - see below) |
 | **🐕 Watchdog** | Hard-resets the board over serial if telemetry goes silent too long, or its web panel stops responding - see below |
 | **Export JSON** | Download all parsed telemetry frames as `.json` |
 | **Clear** | Reset terminal and counters |
+| **📋 Copy / 💾 Save** | Copy the console text to the clipboard, or save it as `tinygs_console_<UTC>.txt`. Both respect the active filter chip and cover up to the last 2000 lines in the browser (not just the newest 1000 drawn on screen); each line is stamped `[YYYY-MM-DD HH:MM:SS.mmmZ (±HH:MM local)]` like the log files. **Save asks which folder**: it remembers your last choice, accepts any path inside your home folder (e.g. `~/Documents/tinygs`, created if missing), never overwrites an existing file, and falls back to a plain browser download if you leave the folder empty. Anything older than 2000 lines is in `logs/stream_*.log`. |
 | **Dark theme** | Easy on the eyes for long monitoring sessions |
 
 ## Auto-detect
